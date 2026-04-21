@@ -125,15 +125,22 @@ async function main() {
         const json2csvParser = new Parser();
         const csvData = json2csvParser.parse(flattenedCommits);
 
+        // Build dynamic filename: <repo>_<branch>_<since>_to_<until>
+        const repoName = process.env.GITHUB_REPO_URL.split('/').pop();
+        const branch = process.env.GITHUB_BRANCH || 'uat';
+        const fromLabel = since || 'start';
+        const toLabel  = until || 'latest';
+        const fileName = `${repoName}_${branch}_${fromLabel}_to_${toLabel}`;
+
         // Also save locally for reference
-        fs.writeFileSync('./commits.csv', csvData);
-        console.log('CSV saved locally as commits.csv');
+        fs.writeFileSync(`./${fileName}.csv`, csvData);
+        console.log(`CSV saved locally as ${fileName}.csv`);
 
         console.log('Pushing to Cloudinary...');
         const csvBuffer = Buffer.from(csvData, 'utf-8');
         const uploadResult = await uploadToCloudinary(csvBuffer, {
             resource_type: 'raw',
-            public_id: 'kisna_backend_commits_uat',
+            public_id: fileName,
             format: 'csv',
             overwrite: true
         });
