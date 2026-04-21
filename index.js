@@ -4,35 +4,33 @@ const { Parser } = require('json2csv');
 const cloudinary = require('cloudinary').v2;
 const fs = require('fs');
 const { Readable } = require('stream');
-const readline = require('readline');
 
-cloudinary.config({ 
-  cloud_name: process.env.CLOUDINARY_CLOUD_NAME, 
-  api_key: process.env.CLOUDINARY_API_KEY, 
-  api_secret: process.env.CLOUDINARY_API_SECRET 
+
+cloudinary.config({
+    cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+    api_key: process.env.CLOUDINARY_API_KEY,
+    api_secret: process.env.CLOUDINARY_API_SECRET
 });
 
 // Debug: verify config loaded
 const cfg = cloudinary.config();
 console.log('Cloudinary config:', {
-  cloud_name: cfg.cloud_name,
-  api_key: cfg.api_key,
-  api_secret: cfg.api_secret ? cfg.api_secret.slice(0, 4) + '***' : 'MISSING'
+    cloud_name: cfg.cloud_name,
+    api_key: cfg.api_key,
+    api_secret: cfg.api_secret ? cfg.api_secret.slice(0, 4) + '***' : 'MISSING'
 });
 
-function askQuestion(rl, question) {
-  return new Promise(resolve => rl.question(question, resolve));
-}
+
 
 function uploadToCloudinary(buffer, options) {
-  return new Promise((resolve, reject) => {
-    const uploadStream = cloudinary.uploader.upload_stream(options, (error, result) => {
-      if (error) return reject(error);
-      resolve(result);
+    return new Promise((resolve, reject) => {
+        const uploadStream = cloudinary.uploader.upload_stream(options, (error, result) => {
+            if (error) return reject(error);
+            resolve(result);
+        });
+        const readable = Readable.from(buffer);
+        readable.pipe(uploadStream);
     });
-    const readable = Readable.from(buffer);
-    readable.pipe(uploadStream);
-  });
 }
 
 /**
@@ -66,24 +64,10 @@ async function fetchAllCommits(params) {
 }
 
 async function main() {
-    const rl = readline.createInterface({ input: process.stdin, output: process.stdout });
-
     try {
-        // Parse CLI args: --since YYYY-MM-DD --until YYYY-MM-DD
-        const args = process.argv.slice(2);
-        let since = args.indexOf('--since') !== -1 ? args[args.indexOf('--since') + 1] : null;
-        let until = args.indexOf('--until') !== -1 ? args[args.indexOf('--until') + 1] : null;
-
-        // If not passed via CLI, prompt interactively
-        if (!since) {
-            since = await askQuestion(rl, 'Enter start date (YYYY-MM-DD) [leave empty for no limit]: ');
-        }
-        if (!until) {
-            until = await askQuestion(rl, 'Enter end date   (YYYY-MM-DD) [leave empty for no limit]: ');
-        }
-
-        since = since.trim() || null;
-        until = until.trim() || null;
+        // Read date range from env
+        let since = process.env.SINCE_DATE?.trim() || null;
+        let until = process.env.UNTIL_DATE?.trim() || null;
 
         // Build query params
         const params = { sha: 'uat' };
@@ -106,14 +90,25 @@ async function main() {
         if (authorEmail) {
             commits = commits.filter(c => c.author?.email === authorEmail);
         }
-        
+
+        // Ignore merge pull request commits
+        commits = commits.filter(c => !/Merge pull request/i.test(c.message));
+
+        const locale = process.env.LOCALE?.trim() || 'en-IN';
+        const formatDate = (dateStr) => {
+            if (!dateStr) return '';
+            return new Date(dateStr).toLocaleDateString(locale, {
+                year: 'numeric', month: '2-digit', day: '2-digit'
+            });
+        };
+
         const flattenedCommits = commits.map(commit => ({
             author_name: commit.author?.name,
             author_email: commit.author?.email,
-            author_date: commit.author?.date,
+            author_date: formatDate(commit.author?.date),
             committer_name: commit.committer?.name,
             committer_email: commit.committer?.email,
-            committer_date: commit.committer?.date,
+            committer_date: formatDate(commit.committer?.date),
             message: commit.message,
             tree_sha: commit.tree?.sha,
             tree_url: commit.tree?.url,
@@ -145,12 +140,10 @@ async function main() {
 
         console.log('\nSuccessfully uploaded! Here is the URL:');
         console.log(uploadResult.secure_url);
-        
+
     } catch (error) {
         console.error('An error occurred:', error.message || error);
         if (error.http_code) console.error('Cloudinary HTTP code:', error.http_code);
-    } finally {
-        rl.close();
     }
 }
 
